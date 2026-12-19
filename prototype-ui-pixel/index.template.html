@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE - learn-iot pixel UI (throwaway)</title>
+<!--
+PROTOTYPE (throwaway). Question: "What should the learn-iot workbench look like, all pixel art, with clear module shapes?"
+Three structurally different layouts of the SAME workbench screen, switchable via ?variant=A|B|C (or arrow keys / bottom bar):
+  A  DOCK     - scene fills the screen; tools in a bottom dock; assets and code in slide-up sheets
+  B  SPLIT    - workbench on top, tabbed code/serial/warnings/scope pane below; assets in a left drawer
+  C  CONSOLE  - handheld-console metaphor: bezel screen, D-pad to pan, A/B action buttons, cartridge tabs
+Palette "Midnight Bench" is my pick (see :root). Font: Press Start 2P (OFL), embedded.
+Sprites here use 6 px per hole pitch (real spec: 16 px) so the prototype stays small; shapes carry over.
+No persistence, no real simulation: Run just blinks the LED, relay and lamp.
+-->
+<style>
+@font-face{font-family:PS2P;src:url(data:font/ttf;base64,__FONT__) format('truetype')}
+:root{
+  --bg0:#0f1922;--bg1:#16252f;--bg2:#1f3544;--bg3:#2c4a60;--bg4:#3d6482;
+  --ink:#e9f2e6;--dim:#8da6b3;--line:#070d13;
+  --pcb:#2f7d4f;--pcbhi:#4fae76;--cu:#d9a441;--cuhi:#f6d27a;
+  --led:#ff5a5f;--amber:#ff9a3c;--sig:#ffd23f;--grn:#6ee7a1;--blu:#4aa3df;--vio:#a78bfa;
+  --ok:#2f9e63;--bad:#c8433f;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#070c11;color:var(--ink);font-family:PS2P,monospace;font-size:8px;line-height:1.5;-webkit-font-smoothing:none;font-smooth:never;text-rendering:optimizeSpeed}
+canvas,svg{image-rendering:pixelated}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.stage{min-height:100%;display:flex;align-items:center;justify-content:center;padding:14px 0 70px}
+.phone{position:relative;width:390px;height:844px;background:var(--bg0);overflow:hidden;flex:none;box-shadow:0 0 0 6px #04080c,0 0 0 9px #2c4a60,0 0 0 12px #04080c;user-select:none;-webkit-user-select:none}
+@media (max-width:520px){.stage{padding:0 0 56px}.phone{width:100vw;height:calc(100vh - 56px);box-shadow:none}}
+.abs{position:absolute}
+.scroll{overflow:auto;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+
+/* pixel panel: stepped 2px corners + bevel */
+.px{--fill:var(--bg2);--bd:var(--line);background:var(--fill);margin:2px;
+  box-shadow:0 -2px 0 0 var(--bd),0 2px 0 0 var(--bd),-2px 0 0 0 var(--bd),2px 0 0 0 var(--bd),
+  inset 0 2px 0 0 rgba(255,255,255,.13),inset 0 -2px 0 0 rgba(0,0,0,.32)}
+.px.flat{box-shadow:0 -2px 0 0 var(--bd),0 2px 0 0 var(--bd),-2px 0 0 0 var(--bd),2px 0 0 0 var(--bd)}
+.px.in{--fill:var(--bg0);box-shadow:0 -2px 0 0 var(--bd),0 2px 0 0 var(--bd),-2px 0 0 0 var(--bd),2px 0 0 0 var(--bd),inset 0 2px 0 0 rgba(0,0,0,.5)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 9px;--fill:var(--bg3);margin:2px;background:var(--fill);
+  box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line),inset 0 2px 0 0 rgba(255,255,255,.18),inset 0 -2px 0 0 rgba(0,0,0,.35);white-space:nowrap}
+.btn:active{transform:translateY(2px)}
+.btn.on{--fill:var(--cu);background:var(--cu);color:#1a1205}
+.btn.run{background:var(--ok)}.btn.stop{background:var(--bad)}.btn.pause{background:#b8892b;color:#1a1205}
+.btn.sq{width:38px;height:38px;padding:0}
+.btn svg{width:16px;height:16px;fill:currentColor;flex:none}
+.btn.sm{padding:5px 6px}.btn.sm svg{width:12px;height:12px}
+.ic{width:16px;height:16px;fill:currentColor;flex:none}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;margin:2px;background:var(--bg0);box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line)}
+.dot{width:6px;height:6px;background:var(--dim);display:inline-block}.dot.on{background:var(--grn)}.dot.rd{background:var(--led)}
+.title{font-size:12px;letter-spacing:0}.dim{color:var(--dim)}
+.h16{font-size:16px}
+.scene{position:absolute;inset:0;overflow:hidden;background:#17232e;touch-action:none;cursor:grab}
+.scene canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+.tabs{display:flex;gap:0}
+.tab{padding:7px 8px;margin:2px 1px 0;background:var(--bg1);color:var(--dim);box-shadow:0 -2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line)}
+.tab.on{background:var(--bg3);color:var(--ink)}
+.code{font-size:8px;line-height:12px;padding:6px 6px 6px 0;white-space:pre;font-family:PS2P,monospace}
+.cl{display:flex}.cl .n{width:26px;text-align:right;padding-right:6px;color:#4d6678;flex:none}.cl.hot{background:#3a5a2c}
+.k{color:#c58bff}.f{color:#6cc7ff}.s{color:#8fe3a1}.c{color:#5d7a8a}.d{color:#ffa65c}
+.serial{font-size:8px;line-height:12px;padding:6px;color:var(--grn);white-space:pre-wrap}
+.warn{display:flex;gap:6px;align-items:flex-start;padding:6px;margin:4px 0;background:var(--bg0);box-shadow:-2px 0 0 0 var(--line),2px 0 0 0 var(--line),0 -2px 0 0 var(--line),0 2px 0 0 var(--line);line-height:12px}
+.warn b{flex:none;width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center;color:#10151a}
+.sw{width:20px;height:20px;margin:2px;flex:none;box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line)}
+.sw.on{outline:2px solid #fff;outline-offset:2px}
+.card{flex:none;width:76px;height:92px;margin:2px 5px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;background:var(--bg3);box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line),inset 0 2px 0 0 rgba(255,255,255,.13),inset 0 -2px 0 0 rgba(0,0,0,.3)}
+.card.on{background:var(--cu);color:#1a1205}
+.card .im{height:62px;display:flex;align-items:center;justify-content:center;width:100%}
+.card span{font-size:8px;line-height:9px;max-width:72px;overflow:hidden}
+.sheet{position:absolute;left:6px;right:6px;z-index:5}
+.hud{position:absolute;z-index:3}
+.wire-strip{position:absolute;left:8px;right:8px;z-index:4;padding:6px}
+.rowc{display:flex;align-items:center}
+.vbar{display:none;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;gap:10px;padding:8px 10px;background:#fff;color:#111;font-family:system-ui,sans-serif;font-size:12px;border-radius:99px;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+.vbar button{width:28px;height:28px;border-radius:50%;background:#eee;font-size:15px}
+.vbar span{min-width:150px;text-align:center}
+/* variant C */
+.cons{position:absolute;inset:0;background:#26394b}
+.bezel{position:absolute;left:10px;right:10px;top:44px;height:310px;background:#0b1117;padding:10px;box-shadow:0 0 0 2px #070d13,inset 0 0 0 2px #3a566e}
+.deck{position:absolute;left:0;right:0;bottom:62px;height:150px}
+.dpad{position:absolute;left:14px;top:18px;width:108px;height:108px}
+.dpad .btn{position:absolute;width:36px;height:36px;padding:0;margin:0}
+.ab{position:absolute;right:14px;top:30px}
+.ctab{flex:1;margin:2px;padding:9px 2px;text-align:center;background:var(--bg3);box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line),inset 0 2px 0 0 rgba(255,255,255,.15),inset 0 -2px 0 0 rgba(0,0,0,.35)}
+.ctab.on{background:var(--cu);color:#1a1205}
+
+.btn.sm2{width:30px;height:30px;padding:0}
+.dk{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:48px;margin:2px;background:var(--bg3);
+  box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line),inset 0 2px 0 0 rgba(255,255,255,.18),inset 0 -2px 0 0 rgba(0,0,0,.35)}
+.dk:active{transform:translateY(2px)}.dk.on{background:var(--cu);color:#1a1205}.dk svg{width:16px;height:16px;fill:currentColor}
+.tool-strip{position:absolute;left:6px;right:6px;bottom:70px;z-index:4;padding:6px 8px}
+.info{display:flex;gap:8px;padding:8px;margin:4px 6px}
+.info .l{width:112px;flex:none;display:flex;align-items:flex-start;justify-content:center}
+.info .r{flex:1;line-height:12px}
+.info .t{color:var(--cuhi);margin-bottom:4px;font-size:10px}
+.info .h{color:var(--dim);margin-top:5px}
+.msg{margin-top:5px;line-height:12px;color:var(--grn);min-height:12px}
+.card{touch-action:pan-x}
+.note-in{display:block;width:100%;margin-top:3px;padding:6px;background:var(--bg0);color:var(--ink);font:inherit;border:0;outline:0;
+  box-shadow:0 -2px 0 0 var(--line),0 2px 0 0 var(--line),-2px 0 0 0 var(--line),2px 0 0 0 var(--line),inset 0 2px 0 0 rgba(0,0,0,.5)}
+.note-in:focus{box-shadow:0 -2px 0 0 var(--cu),0 2px 0 0 var(--cu),-2px 0 0 0 var(--cu),2px 0 0 0 var(--cu),inset 0 2px 0 0 rgba(0,0,0,.5)}
+</style>
+</head>
+<body>
+<div class="stage"><div class="phone" id="phone"></div></div>
+<div class="vbar" id="vbar"><button data-v="-1">&larr;</button><span id="vlabel"></span><button data-v="1">&rarr;</button></div>
+<script>
+/* ================= palette & pixel helpers (16 px = 2.54 mm pitch, 1 mm = 6.3 px) ================= */
+const K={silver:'#c9d1d6',gold:'#d9a441',goldhi:'#f6d27a',hole:'#0b0f14'};
+const P=(c,x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)};
+function circ(c,cx,cy,r,col){c.fillStyle=col;for(let y=-r;y<=r;y++){const w=Math.floor(Math.sqrt(r*r-y*y));c.fillRect(cx-w,cy+y,2*w+1,1)}}
+function rr(c,x,y,w,h,r,col){c.fillStyle=col;c.fillRect(x,y+r,w,h-2*r);for(let i=0;i<r;i++){const d=Math.round(r-Math.sqrt(r*r-(r-i-0.5)*(r-i-0.5)));c.fillRect(x+d,y+i,w-2*d,1);c.fillRect(x+d,y+h-1-i,w-2*d,1)}}
+const GL={' ':['...','...','...','...','...'],A:['.#.','#.#','###','#.#','#.#'],B:['##.','#.#','##.','#.#','##.'],C:['.##','#..','#..','#..','.##'],D:['##.','#.#','#.#','#.#','##.'],E:['###','#..','##.','#..','###'],F:['###','#..','##.','#..','#..'],G:['.##','#..','#.#','#.#','.##'],H:['#.#','#.#','###','#.#','#.#'],I:['###','.#.','.#.','.#.','###'],J:['..#','..#','..#','#.#','.#.'],K:['#.#','#.#','##.','#.#','#.#'],L:['#..','#..','#..','#..','###'],M:['#.#','###','###','#.#','#.#'],N:['##.','#.#','#.#','#.#','#.#'],O:['.#.','#.#','#.#','#.#','.#.'],P:['##.','#.#','##.','#..','#..'],Q:['.#.','#.#','#.#','###','.##'],R:['##.','#.#','##.','#.#','#.#'],S:['.##','#..','.#.','..#','##.'],T:['###','.#.','.#.','.#.','.#.'],U:['#.#','#.#','#.#','#.#','###'],V:['#.#','#.#','#.#','#.#','.#.'],W:['#.#','#.#','###','###','#.#'],X:['#.#','#.#','.#.','#.#','#.#'],Y:['#.#','#.#','.#.','.#.','.#.'],Z:['###','..#','.#.','#..','###'],
+'0':['###','#.#','#.#','#.#','###'],'1':['.#.','##.','.#.','.#.','###'],'2':['##.','..#','.#.','#..','###'],'3':['##.','..#','.#.','..#','##.'],'4':['#.#','#.#','###','..#','..#'],'5':['###','#..','##.','..#','##.'],'6':['.##','#..','###','#.#','###'],'7':['###','..#','.#.','.#.','.#.'],'8':['###','#.#','###','#.#','###'],'9':['###','#.#','###','..#','##.'],'+':['...','.#.','###','.#.','...'],'-':['...','...','###','...','...'],'.':['...','...','...','...','.#.']};
+function txt(c,s,x,y,col,sc){sc=sc||1;c.fillStyle=col;for(const ch of s){const g=GL[ch]||GL[' '];for(let r=0;r<5;r++)for(let q=0;q<3;q++)if(g[r][q]==='#')c.fillRect(x+q*sc,y+r*sc,sc,sc);x+=4*sc}}
+const pad=(c,cx,cy)=>{P(c,cx-5,cy-6,10,12,K.gold);P(c,cx-6,cy-5,12,10,K.gold);P(c,cx-5,cy-6,4,1,K.goldhi);P(c,cx-2,cy-3,4,6,K.hole);P(c,cx-3,cy-2,6,4,K.hole)};
+const pdot=(c,cx,cy)=>{P(c,cx-4,cy-4,8,8,K.gold);P(c,cx-4,cy-4,8,2,K.goldhi);P(c,cx-2,cy-2,4,4,K.hole)};
+const lead=(c,cx,y0,y1)=>{P(c,cx-1,y0,3,y1-y0,K.silver);P(c,cx-1,y0,1,y1-y0,'#eef2f5')};
+const gp=(n,col,row)=>({n,x:16*col+8,y:16*row+8});
+const pp=(n,x,y)=>({n,x,y});
+
+/* ================= assets: real sizes, pixel art (w,h = bounding box in whole 16 px cells) ================= */
+const A=[];
+const def=(id,name,cat,w,h,mm,pins,draw)=>A.push({id,name,cat,w,h,mm,pins,draw});
+const ESPL=['EN','VP','VN','D34','D35','D32','D33','D25','D26','D27','D14','D12','D13','GND','VIN'];
+const ESPR=['D23','D22','TX0','RX0','D21','D19','D18','D5','D17','D16','D4','D2','D15','GND','3V3'];
+
+def('esp32','ESP32 DevKit V1','MCU',176,336,'28 x 51,5 mm (nominal, klon bervariasi)',
+ [...ESPL.map((n,i)=>gp(n,0,3+i)),...ESPR.map((n,i)=>gp(n,10,3+i))],(c,s)=>{
+  P(c,0,0,176,324,'#12151c');P(c,0,0,176,2,'#2a303c');P(c,0,0,2,324,'#2a303c');P(c,174,0,2,324,'#0a0c11');P(c,0,322,176,2,'#0a0c11');
+  P(c,31,0,113,43,'#171c25');
+  for(let i=0;i<7;i++){P(c,40+i*14,6,3,26,K.gold);if(i<6)P(c,40+i*14,i%2?6:29,17,3,K.gold)}
+  P(c,31,43,113,118,'#b8c0c7');P(c,31,43,113,3,'#e1e6ea');P(c,31,43,3,118,'#d3d9de');P(c,141,43,3,118,'#8c969f');P(c,31,158,113,3,'#8c969f');
+  for(let i=0;i<14;i++){P(c,27,48+i*8,4,5,K.gold);P(c,144,48+i*8,4,5,K.gold)}
+  txt(c,'ESP32',59,70,'#2d343c',3);txt(c,'WROOM-32',57,108,'#4a545e',2);P(c,46,134,22,12,'#a1aab2');P(c,108,134,22,12,'#a1aab2');
+  P(c,60,190,32,32,'#1b1f27');P(c,62,192,28,28,'#2b313b');P(c,64,194,4,4,'#555e6b');
+  P(c,118,236,41,22,'#1b1f27');P(c,122,240,33,14,'#2b313b');P(c,26,200,14,10,'#8a6d3b');P(c,26,222,14,10,'#8a6d3b');
+  P(c,138,196,10,6,s.on?'#ff5a5f':'#5a1d22');
+  P(c,64,289,48,35,'#cfd6dc');P(c,64,289,48,3,'#eef2f5');P(c,70,300,36,14,'#3a424c');P(c,70,300,36,3,'#171b21');
+  for(const bx of [20,118]){P(c,bx,282,38,38,'#2b303a');P(c,bx+2,284,34,34,'#c9d0d6');circ(c,bx+19,301,10,'#1d2128');circ(c,bx+16,298,3,'#3b424d')}
+  txt(c,'EN',24,270,'#8da0ae',2);txt(c,'BOOT',106,270,'#8da0ae',2);
+  for(let i=0;i<15;i++){pad(c,8,16*(3+i)+8);pad(c,168,16*(3+i)+8)}
+});
+def('perf','Perfboard','PCB',352,384,'lubang 2,54 mm; ukuran bebas 6-60 kolom/baris (22 x 24 lubang = 56 x 61 mm)',[],(c,s)=>{
+  const cols=s.cols||22,rows=s.rows||24,W=cols*16,H=rows*16;
+  P(c,0,0,W,H,'#1b5237');P(c,2,2,W-4,H-4,'#2f7d4f');P(c,2,2,W-4,3,'#46a06a');P(c,2,2,3,H-4,'#46a06a');
+  for(let r=0;r<rows;r++)for(let q=0;q<cols;q++)pad(c,16*q+8,16*r+8)
+});
+def('led','LED 5 mm','DASAR',32,80,'dia 5 mm, tinggi 8,6 mm, jarak kaki 2,54 mm',[pp('A',8,72),pp('K',24,72)],(c,s)=>{
+  const b=s.on?'#ff4d52':'#7a1f24',h=s.on?'#ffd5d7':'#b04046',d=s.on?'#d63a40':'#4e1317';
+  lead(c,8,50,76);lead(c,24,50,76);
+  circ(c,16,16,16,b);P(c,0,16,32,34,b);P(c,0,46,32,6,d);P(c,28,22,4,26,d);
+  P(c,6,8,5,22,h);P(c,9,5,6,4,h);P(c,11,28,3,20,'#8a6a6a');P(c,20,30,3,18,'#8a6a6a');P(c,10,24,14,3,'#8a6a6a')
+});
+def('res','Resistor 1/4 W','DASAR',80,16,'badan 6,3 x 2,3 mm, jarak kaki 10,16 mm',[pp('1',8,8),pp('2',72,8)],(c)=>{
+  P(c,8,6,64,4,K.silver);rr(c,20,1,40,14,5,'#d6b98f');P(c,22,2,36,3,'#e8d3b0');P(c,22,12,36,3,'#b8996d');
+  P(c,27,2,4,12,'#c0392b');P(c,34,2,4,12,'#c0392b');P(c,41,2,4,12,'#7a4a21');P(c,52,2,4,12,K.gold)
+});
+def('btn','Push Button 6x6','DASAR',48,48,'6 x 6 mm (jarak kaki disesuaikan ke grid 5,08 mm)',[pp('A1',8,8),pp('B1',40,8),pp('A2',8,40),pp('B2',40,40)],(c)=>{
+  for(const [x,y] of [[8,8],[40,8],[8,40],[40,40]]){P(c,x-3,y-3,7,7,K.silver)}
+  P(c,5,5,38,38,'#2b303a');P(c,7,7,34,34,'#c9d0d6');P(c,9,9,30,30,'#3a404b');circ(c,24,24,11,'#171b21');circ(c,21,21,3,'#4a525e')
+});
+def('sw','Slide Switch','DASAR',80,48,'12 x 5,5 mm, 3 kaki',[pp('1',24,40),pp('COM',40,40),pp('2',56,40)],(c,s)=>{
+  rr(c,2,0,76,34,4,'#1f2329');P(c,4,2,72,3,'#3a414b');P(c,s.on?44:8,8,28,18,'#d8dde2');P(c,s.on?44:8,8,28,3,'#fff');
+  for(const x of [24,40,56])lead(c,x,34,44)
+});
+def('pot','Trimpot 10K','DASAR',80,64,'9,5 x 8,3 mm, jarak kaki 5,08 mm',[pp('1',8,56),pp('W',40,56),pp('2',72,56)],(c)=>{
+  rr(c,10,0,60,52,4,'#2a6fb4');P(c,12,2,56,3,'#4c8fd0');circ(c,40,24,16,'#c9ced4');circ(c,40,24,13,'#b4bac1');P(c,26,22,28,5,'#545c66');
+  for(const x of [8,40,72])lead(c,x,50,60)
+});
+def('buzz','Buzzer 12 mm','DASAR',96,96,'dia 12 mm, jarak kaki 7,62 mm',[pp('+',24,88),pp('-',72,88)],(c)=>{
+  circ(c,48,38,38,'#15181f');circ(c,48,38,33,'#1d2128');circ(c,48,38,7,'#3a414b');P(c,18,10,12,3,'#ff5a5f');P(c,22,6,3,11,'#ff5a5f');
+  lead(c,24,70,94);lead(c,72,70,94)
+});
+def('ldr','LDR 5 mm','SENSOR',64,48,'dia 5 mm',[pp('1',24,40),pp('2',40,40)],(c)=>{
+  circ(c,32,16,16,'#b8883a');circ(c,32,16,13,'#d4a24c');P(c,20,8,24,3,'#6f4a1c');P(c,20,15,24,3,'#6f4a1c');P(c,20,22,24,3,'#6f4a1c');P(c,20,8,3,10,'#6f4a1c');P(c,41,15,3,10,'#6f4a1c');
+  lead(c,24,30,44);lead(c,40,30,44)
+});
+def('dht','DHT22','SENSOR',128,192,'15,1 x 25 mm',[pp('VCC',40,184),pp('DATA',56,184),pp('NC',72,184),pp('GND',88,184)],(c)=>{
+  rr(c,16,0,96,158,5,'#eef1f3');P(c,18,2,92,3,'#fff');P(c,18,154,92,3,'#b5bdc4');
+  for(let r=0;r<11;r++)for(let q=0;q<7;q++)P(c,24+q*12,12+r*9,8,4,'#c7ced4');
+  txt(c,'DHT22',45,124,'#5a646d',2);
+  for(const x of [40,56,72,88])lead(c,x,158,186)
+});
+def('hcsr','HC-SR04','SENSOR',288,144,'45 x 20 mm',[pp('VCC',120,136),pp('TRIG',136,136),pp('ECHO',152,136),pp('GND',168,136)],(c)=>{
+  rr(c,0,0,283,126,3,'#1c5aa5');P(c,2,2,279,3,'#3b82cf');
+  for(const cx of [72,211]){circ(c,cx,63,51,'#aab4bc');circ(c,cx,63,46,'#2a2f37');circ(c,cx,63,38,'#3a414b');for(let y=-30;y<=30;y+=8)for(let x=-30;x<=30;x+=8)if(x*x+y*y<900)P(c,cx+x,63+y,3,3,'#232830')}
+  P(c,126,92,34,14,'#cfd6dc');P(c,127,22,32,30,'#14171d');
+  P(c,111,114,66,12,'#1a1d24');for(const x of [120,136,152,168])lead(c,x,124,138)
+});
+def('pir','PIR HC-SR501','SENSOR',208,176,'32 x 24 mm, lensa 23 mm',[pp('VCC',88,168),pp('OUT',104,168),pp('GND',120,168)],(c)=>{
+  rr(c,0,0,202,151,3,'#2f8a55');P(c,2,2,198,3,'#47a870');P(c,10,112,34,26,'#e0a020');P(c,158,112,34,26,'#e0a020');
+  circ(c,101,66,72,'#eef1f3');circ(c,101,66,64,'#e3e7ea');
+  for(let a=0;a<6;a++){const ang=a*Math.PI/6;for(let r=-64;r<=64;r+=2){P(c,101+Math.round(Math.cos(ang)*r),66+Math.round(Math.sin(ang)*r),2,2,'#cbd2d7')}}
+  circ(c,101,66,16,'#f6f8f9');
+  P(c,80,140,48,12,'#1a1d24');for(const x of [88,104,120])lead(c,x,150,170)
+});
+def('oled','OLED SSD1306 0.96"','LAYAR',176,176,'27,3 x 27,8 mm (bervariasi 26-30 mm)',[pp('GND',72,8),pp('VCC',88,8),pp('SCL',104,8),pp('SDA',120,8)],(c,s)=>{
+  rr(c,0,0,172,175,3,'#1c4aa0');P(c,2,2,168,3,'#3c70c4');
+  P(c,8,30,156,94,'#0a0c10');P(c,17,41,137,68,'#02040a');
+  if(s.on){txt(c,'LED ON',34,50,'#7fe9ff',4)}else{txt(c,'LED OFF',22,50,'#7fe9ff',4)}
+  for(let i=0;i<8;i++){const h=8+((i*5)%3)*10;P(c,26+i*14,104-h,10,h,'#2b7a8c')}
+  for(const [x,y] of [[10,165],[162,165],[10,140],[162,140]])circ(c,x,y,4,'#0d2358');
+  for(const x of [72,88,104,120])pdot(c,x,8)
+});
+def('lcd','LCD 1602 I2C','LAYAR',512,240,'80 x 36 mm',[pp('GND',24,8),pp('VCC',40,8),pp('SDA',56,8),pp('SCL',72,8)],(c,s)=>{
+  rr(c,0,0,504,227,4,'#2f7d4f');P(c,3,3,498,3,'#46a06a');P(c,24,24,455,170,'#15181d');P(c,40,60,406,98,'#2d6bc4');
+  const t1='HELLO WORLD',t2=s.on?'LED ON':'LED OFF';
+  for(let r=0;r<2;r++)for(let q=0;q<16;q++){const x=52+q*22,y=70+r*42;P(c,x,y,19,35,'#2a5db0');const ch=(r?t2:t1)[q];if(ch&&ch!==' ')txt(c,ch,x+2,y+5,'#e8f4ff',5)}
+  for(const [x,y] of [[10,213],[493,213],[493,14],[470,14]])circ(c,x,y,5,'#173d27');
+  for(const x of [24,40,56,72])pdot(c,x,8)
+});
+def('servo','Servo SG90','AKSI',256,80,'22,8 x 12,2 mm, telinga 32,2 mm',[pp('GND',244,22),pp('5V',244,38),pp('SIG',244,54)],(c,s)=>{
+  rr(c,30,0,144,77,5,'#2a6bb5');P(c,32,2,140,3,'#4c8fd6');P(c,0,34,34,16,'#2a6bb5');P(c,170,34,34,16,'#2a6bb5');circ(c,12,42,5,'#0e1822');circ(c,192,42,5,'#0e1822');
+  circ(c,70,38,28,'#1f4f8a');circ(c,70,38,18,'#d9dee3');
+  const a=(25+((s.t*9)%130))*Math.PI/180;for(let i=0;i<124;i+=2){const w=Math.max(6,12-Math.floor(i/14));P(c,70+Math.round(Math.cos(a)*i)-Math.floor(w/2),38-Math.round(Math.sin(a)*i)-Math.floor(w/2),w,w,'#f3f5f7')}
+  circ(c,70,38,6,'#9aa4ad');
+  P(c,174,19,70,6,'#7a4a21');P(c,174,35,70,6,'#d03a3a');P(c,174,51,70,6,'#ff9a3c');for(const y of [22,38,54])P(c,242,y-3,6,6,K.silver)
+});
+def('motor','DC Motor 130','AKSI',224,112,'25 x 15,4 mm, poros 2 mm',[pp('+',6,23),pp('-',6,90)],(c)=>{
+  P(c,14,8,160,97,'#aab3bb');P(c,14,8,160,4,'#dfe4e8');P(c,14,101,160,4,'#7b8690');for(let x=30;x<170;x+=24)P(c,x,12,2,89,'#98a2ab');
+  P(c,14,8,18,97,'#3a3f48');P(c,174,38,12,36,'#8a949d');P(c,186,49,36,13,'#d9dee3');
+  P(c,0,18,14,10,'#c9a14a');P(c,0,85,14,10,'#c9a14a');P(c,3,21,5,4,'#ff5a5f');P(c,3,88,5,4,'#2a2f3a')
+});
+def('l298','L298N Driver','AKSI',272,272,'43 x 43 mm nominal (antar penjual 43-47 mm)',[pp('ENA',88,200),pp('IN1',104,200),pp('IN2',120,200),pp('IN3',136,200),pp('IN4',152,200),pp('ENB',168,200),pp('OUT1',32,240),pp('OUT2',64,240),pp('12V',112,240),pp('GND',144,240),pp('5V',176,240),pp('OUT3',216,240),pp('OUT4',248,240)],(c)=>{
+  rr(c,0,0,271,271,3,'#c4322a');P(c,2,2,267,3,'#e5584d');
+  P(c,84,22,108,100,'#1b1e24');for(let i=0;i<7;i++)P(c,84,28+i*13,108,5,'#3a404c');P(c,196,40,40,52,'#1b1e24');P(c,200,44,32,10,'#c9d1d6');
+  circ(c,34,46,14,'#c9d1d6');circ(c,34,86,14,'#c9d1d6');txt(c,'L298N',92,140,'#ffe1de',2);
+  P(c,80,192,96,16,'#16181d');for(const x of [88,104,120,136,152,168])pdot(c,x,200);
+  for(const [x0,w,xs] of [[16,64,[32,64]],[96,96,[112,144,176]],[200,64,[216,248]]]){P(c,x0,224,w,40,'#2a64b0');for(const x of xs){circ(c,x,240,9,K.silver);P(c,x-6,239,12,3,'#7b8690')}}
+});
+def('relay','Relay Module 5V','AKSI',320,176,'50 x 26 mm nominal (modul lain 40 x 27 mm)',[pp('VCC',8,56),pp('GND',8,72),pp('IN',8,88),pp('NO',294,36),pp('COM',294,68),pp('NC',294,100)],(c,s)=>{
+  rr(c,0,0,315,164,3,'#1f56a0');P(c,2,2,311,3,'#3f7ac4');
+  P(c,96,22,120,98,'#2d7fd6');P(c,96,22,120,4,'#5eaaf0');txt(c,'SRD-05VDC',112,44,'#e8f4ff',2);txt(c,'SL-C 10A',118,64,'#e8f4ff',2);
+  P(c,236,128,12,8,s.on?'#ff5a5f':'#5a1d22');P(c,256,128,12,8,s.on?'#6ee7a1':'#1d4d34');P(c,132,134,22,16,'#14171d');
+  P(c,276,16,36,112,'#1b4f94');for(const y of [36,68,100]){circ(c,294,y,10,K.silver);P(c,288,y-1,12,3,'#7b8690')}
+  P(c,0,46,18,52,'#16181d');for(const y of [56,72,88])pdot(c,8,y)
+});
+def('hlk','HLK-PM01 5V','DAYA',224,128,'34 x 20,2 mm; pin 29,4 x 15,4 mm (datasheet)',[pp('AC1',14,15),pp('AC2',14,47),pp('-VO',200,15),pp('+VO',200,112)],(c)=>{
+  rr(c,0,0,214,127,4,'#20242b');P(c,2,2,210,3,'#3c4350');P(c,34,24,146,78,'#e9edf0');
+  txt(c,'HLK-PM01',44,34,'#20242b',3);txt(c,'IN 100-240V AC',44,60,'#20242b',2);txt(c,'OUT 5V 3W',44,78,'#20242b',2);
+  for(const [x,y] of [[14,15],[14,47],[200,15],[200,112]])pdot(c,x,y);txt(c,'AC',22,10,'#8da0ae',1);txt(c,'-VO',182,24,'#8da0ae',1);txt(c,'+VO',182,100,'#8da0ae',1)
+});
+def('psu','PSU 5V 2A','DAYA',432,224,'55 x 35 mm, kabel keluaran 2 kawat',[pp('+',424,83),pp('-',424,137)],(c)=>{
+  rr(c,0,8,346,208,10,'#20242b');P(c,4,12,338,5,'#3c4350');P(c,30,40,200,86,'#e9edf0');txt(c,'PSU',44,50,'#20242b',4);txt(c,'OUT 5V 2A',44,92,'#20242b',3);
+  P(c,346,80,78,6,'#d63a3a');P(c,346,134,78,6,'#2a2f3a');P(c,420,80,6,6,K.silver);P(c,420,134,6,6,K.silver)
+});
+def('plug','Colokan AC (tipe C)','DAYA',256,272,'badan 30 x 19 mm, pin 4 mm, jarak pin 19 mm',[pp('L',112,248),pp('N',152,264)],(c)=>{
+  P(c,72,0,25,56,'#c9d1d6');P(c,168,0,25,56,'#c9d1d6');P(c,72,0,5,56,'#eef2f5');P(c,168,0,5,56,'#eef2f5');
+  rr(c,36,56,192,120,16,'#1c1f24');P(c,40,60,184,5,'#3a3f48');txt(c,'AC 220V',68,100,'#8da0ae',3);
+  P(c,100,176,64,40,'#15181d');P(c,109,216,6,32,'#9b6a3a');P(c,149,216,6,48,'#4aa3df');P(c,108,246,8,4,K.silver);P(c,148,262,8,4,K.silver)
+});
+def('lamp','Lampu AC E14','DAYA',240,512,'35 x 75 mm (bohlam mini E14)',[pp('L',103,504),pp('N',137,504)],(c,s)=>{
+  const b=s.on?'#ffe27a':'#6f6a44',h=s.on?'#fff6c8':'#8a8454';
+  circ(c,120,112,108,b);P(c,48,200,144,40,b);P(c,76,224,88,20,b);circ(c,92,70,22,h);
+  P(c,112,150,3,80,'#8a6d3b');P(c,124,150,3,80,'#8a6d3b');P(c,108,140,24,14,'#c9a14a');
+  P(c,76,244,88,94,'#aeb6bd');for(let y=252;y<334;y+=10)P(c,76,y,88,4,'#8b949c');P(c,100,338,40,14,'#6a727c');
+  P(c,100,352,6,152,'#9b6a3a');P(c,134,352,6,152,'#4aa3df');P(c,100,500,6,6,K.silver);P(c,134,500,6,6,K.silver)
+});
+const byId=Object.fromEntries(A.map(a=>[a.id,a]));
+const CATS=['SEMUA','MCU','PCB','DASAR','SENSOR','LAYAR','AKSI','DAYA'];
+
+/* ================= scene model: objects, pins, nets (16 px pitch) ================= */
+const G=16;
+const PB={cols:22,rows:24};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const MOUNT=['esp32','led','res','btn','sw','pot','buzz','ldr','dht','hcsr','pir','oled','lcd'];
+const PFX={esp32:'ESP',led:'LED',res:'R',btn:'SW',sw:'S',pot:'RV',buzz:'BZ',ldr:'LDR',dht:'U',hcsr:'U',pir:'PIR',oled:'DISP',lcd:'LCD',servo:'M',motor:'M',l298:'DRV',relay:'K',hlk:'PS',psu:'PSU',plug:'AC',lamp:'LAMP',perf:'PCB'};
+const M={objs:[],wires:[],traces:[],n:{},undo:[]};let UID=1;
+function addObj(id,x,y){const o={uid:UID++,id,x,y};if(id==='perf'){o.cols=22;o.rows=24}const p=PFX[id];M.n[p]=(M.n[p]||0)+1;o.name=p+M.n[p];id==='perf'?M.objs.unshift(o):M.objs.push(o);return o}
+const pinsOf=o=>{const base=byId[o.id].pins||[],r=o.rot||0;if(!r)return base;const a=byId[o.id];return base.map(p=>{let x=p.x,y=p.y,W=a.w,H=a.h;for(let k=0;k<r;k++){const nx=H-y,ny=x;x=nx;y=ny;[W,H]=[H,W]}return {n:p.n,x,y}})};
+const dim=o=>{if(o.id==='perf')return [o.cols*G,o.rows*G];const a=byId[o.id];return (o.rot||0)%2?[a.h,a.w]:[a.w,a.h]};
+const pinPos=(o,i)=>{const p=pinsOf(o)[i];return [o.x+p.x,o.y+p.y]};
+const board=()=>M.objs.find(o=>o.id==='perf');
+const holeXY=(b,q,r)=>[b.x+G*q+8,b.y+G*r+8];
+const byUid=u=>M.objs.find(o=>o.uid===u);
+const refPos=ref=>ref.t==='p'?pinPos(byUid(ref.u),ref.i):holeXY(byUid(ref.b),ref.q,ref.r);
+const key=p=>p[0]+','+p[1];
+function route(w){const A=refPos(w.a),B=refPos(w.b);if(w.via){const b=board();return [A,...w.via.map(v=>holeXY(b,v[0],v[1])),B]}if(w.mode==='v'){const my=w.mid!=null?w.mid:Math.round((A[1]+B[1])/2);return [A,[A[0],my],[B[0],my],B]}const mx=w.mid!=null?w.mid:Math.round((A[0]+B[0])/2);return [A,[mx,A[1]],[mx,B[1]],B]}
+function nets(){const par=new Map();const f=k=>{if(!par.has(k))par.set(k,k);while(par.get(k)!==k){par.set(k,par.get(par.get(k)));k=par.get(k)}return k};const u=(a,b)=>par.set(f(a),f(b));
+  M.wires.forEach(w=>u(key(refPos(w.a)),key(refPos(w.b))));
+  M.traces.forEach(tr=>{const b=byUid(tr.b);if(!b)return;const n=Math.max(Math.abs(tr.q2-tr.q1),Math.abs(tr.r2-tr.r1)),dq=Math.sign(tr.q2-tr.q1),dr=Math.sign(tr.r2-tr.r1);for(let i=0;i<n;i++)u(key(holeXY(b,tr.q1+dq*i,tr.r1+dr*i)),key(holeXY(b,tr.q1+dq*(i+1),tr.r1+dr*(i+1))))});
+  const pins=[];M.objs.forEach(o=>pinsOf(o).forEach((p,i)=>{const k=key([o.x+p.x,o.y+p.y]);f(k);pins.push({o,p,i,k})}));
+  return {root:k=>f(k),pins}}
+function ledPowered(led,N){const rA=N.root(key(pinPos(led,0))),rK=N.root(key(pinPos(led,1)));const inN=r=>N.pins.filter(q=>N.root(q.k)===r);
+  if(!inN(rK).some(q=>q.o.id==='esp32'&&q.p.n==='GND'))return false;
+  return inN(rA).some(q=>q.o.id==='res'&&inN(N.root(key(pinPos(q.o,q.i===0?1:0)))).some(z=>z.o.id==='esp32'&&z.p.n==='D2'))}
+const holeOf=(b,x,y)=>{const q=(x-b.x-8)/G,r=(y-b.y-8)/G;return Number.isInteger(q)&&Number.isInteger(r)&&q>=0&&r>=0&&q<b.cols&&r<b.rows?[q,r]:null};
+function mountInfo(o){const b=board();if(!b||o===b)return null;let n=0;pinsOf(o).forEach(p=>{if(holeOf(b,o.x+p.x,o.y+p.y))n++});return {n,total:pinsOf(o).length}}
+function mountMsg(o){const a=byId[o.id];if(o.id==='perf')return `${o.name}: PCB ${o.cols} x ${o.rows} lubang (${(o.cols*2.54).toFixed(0)} x ${(o.rows*2.54).toFixed(0)} mm).`;
+  if(!MOUNT.includes(o.id))return `${o.name} (${a.name}) dipasang bebas. Sambungkan pinnya dengan KABEL.`;
+  const m=mountInfo(o);if(!m||m.n===0)return `${o.name} (${a.name}) di luar PCB. Geser ke atas PCB agar pinnya masuk lubang.`;
+  return m.n===m.total?`${o.name} (${a.name}) terpasang di PCB, ${m.n}/${m.total} pin masuk lubang.`:`${o.name}: baru ${m.n}/${m.total} pin masuk lubang. Geser agar semua pin masuk.`}
+function hitNode(lx,ly,k){k=k||1;let best=null,bd=1e9;
+  for(const o of M.objs)pinsOf(o).forEach((p,i)=>{const d=Math.hypot(lx-(o.x+p.x),ly-(o.y+p.y));if(d<bd&&d<=11*k){bd=d;best={ref:{t:'p',u:o.uid,i},pos:[o.x+p.x,o.y+p.y],label:o.name+'.'+p.n,desc:pinDesc(o,p)}}});
+  if(best)return best;const b=board();
+  if(b){const q=Math.floor((lx-b.x)/G),r=Math.floor((ly-b.y)/G);if(q>=0&&r>=0&&q<b.cols&&r<b.rows){const [hx,hy]=holeXY(b,q,r);if(Math.hypot(lx-hx,ly-hy)<=9*k)return {ref:{t:'h',b:b.uid,q,r},pos:[hx,hy],label:`PCB(${q},${r})`}}}
+  return null}
+function asHole(n){if(n.ref.t==='h')return n;const b=board();if(!b)return null;const h=holeOf(b,n.pos[0],n.pos[1]);return h?{ref:{t:'h',b:b.uid,q:h[0],r:h[1]},pos:n.pos,label:`PCB(${h[0]},${h[1]})`}:null}
+function objAt(lx,ly){let found=null;for(let i=M.objs.length-1;i>=0;i--){const o=M.objs[i],[aw,ah]=dim(o);if(lx>=o.x&&lx<o.x+aw&&ly>=o.y&&ly<o.y+ah){if(o.id!=='perf')return o;found=found||o}}return found}
+function demo(){
+  /* Alarm pintu sederhana: tombol (sensor pintu) di D4, buzzer di D21, LED indikator di D2 */
+  const pf=addObj('perf',16,16),es=addObj('esp32',32,32);
+  addObj('res',224,256);addObj('led',304,192);
+  const bz=addObj('buzz',224,48),sw=addObj('btn',240,176);
+  es.note='D2: LED indikator (juga boot strap). D4: tombol pintu (INPUT_PULLUP). D21: buzzer.';
+  bz.note='Buzzer aktif 12 mm: kaki + ke D21, kaki - ke rel GND.';sw.note='Tombol 6x6 mm: ditekan = pintu terbuka, pin D4 jadi LOW.';
+  const T=(q1,r1,q2,r2)=>M.traces.push({b:pf.uid,q1,r1,q2,r2});
+  T(11,15,13,15);T(17,15,18,15);T(19,15,19,17);   /* D2 - R1 - LED - GND */
+  T(11,17,21,17);T(21,7,21,17);T(17,7,21,7);T(16,10,21,10);   /* rel GND: pin GND ESP, buzzer -, tombol */
+  M.wires.push({col:'#ffd23f',a:{t:'p',u:bz.uid,i:0},b:{t:'p',u:es.uid,i:19},via:[[12,7],[12,8]]});    /* buzzer + ke D21 */
+  M.wires.push({col:'#4aa3df',a:{t:'p',u:sw.uid,i:0},b:{t:'p',u:es.uid,i:25},via:[[12,10],[12,14]]});   /* tombol ke D4 */
+}
+function wireDraw(c,col,pts){
+  const seg=(w,off,cc)=>{for(let i=0;i<pts.length-1;i++){const [x1,y1]=pts[i],[x2,y2]=pts[i+1];P(c,Math.min(x1,x2)-off,Math.min(y1,y2)-off,Math.abs(x2-x1)+w,Math.abs(y2-y1)+w,cc)}};
+  seg(10,5,'#070d13');seg(6,3,col);seg(2,1,'rgba(255,255,255,.28)');
+  for(const [x,y] of [pts[0],pts[pts.length-1]]){P(c,x-6,y-6,12,12,'#070d13');P(c,x-3,y-3,6,6,K.silver)}
+}
+function glow(c,cx,cy,r,col){c.fillStyle=col;for(let y=-r;y<=r;y+=2)for(let x=-r;x<=r;x+=2)if((((x+y)>>1)&1)===0&&x*x+y*y<=r*r&&x*x+y*y>(r/3)*(r/3))c.fillRect(cx+x,cy+y,2,2)}
+const ring=(c,x,y,r,col,t)=>{t=t||2;c.fillStyle=col;c.fillRect(x-r,y-r,2*r,t);c.fillRect(x-r,y+r-t,2*r,t);c.fillRect(x-r,y-r,t,2*r);c.fillRect(x+r-t,y-r,t,2*r)};
+const state={tool:'select',wc:0,run:false,t:0,sheet:null,tab:'code',drawer:false,cat:'SEMUA',sel:'esp32',v:'A',pending:null,hl:null,hover:null,hov:'',selObj:null,msg:'',export:false,
+  serial:['ESP32 ready @ 115200 baud'],hist:[]};
+const scene=document.createElement('div');scene.className='scene';
+const cv=document.createElement('canvas');scene.appendChild(cv);
+const view={S:1,x:0,y:0};
+/* ===== pin labels: crisp screen-space overlay (real pixel font, colour-coded, collision-free) ===== */
+const KIND={pwr:['#b3282f','#fff'],gnd:['#3a3f48','#fff'],io:['#1f7a4d','#fff'],spc:['#a8790f','#fff'],in:['#2a5ea8','#fff'],ac:['#b8561b','#fff']};
+const KINDTXT={pwr:'DAYA',gnd:'GND',io:'I/O',spc:'KHUSUS',in:'INPUT SAJA',ac:'AC'};
+function pinKind(o,p){const n=p.n.toUpperCase();if(/^(GND|-VO|-)$/.test(n))return 'gnd';if(/^(3V3|VIN|VCC|5V|12V|\+VO|\+)$/.test(n))return 'pwr';if(/^(AC1|AC2)$/.test(n)||(/^[LN]$/.test(n)&&(o.id==='plug'||o.id==='lamp')))return 'ac';
+  if(o.id==='esp32'){if(/^(D34|D35|VP|VN)$/.test(n))return 'in';if(/^(EN|TX0|RX0|D2|D5|D12|D15)$/.test(n))return 'spc'}return 'io'}
+const ESPD={EN:'reset (LOW = reset)',VP:'GPIO36, input saja, ADC1',VN:'GPIO39, input saja, ADC1',D34:'GPIO34, input saja, ADC1',D35:'GPIO35, input saja, ADC1',D32:'GPIO32, ADC1, touch',D33:'GPIO33, ADC1, touch',D25:'GPIO25, DAC1',D26:'GPIO26, DAC2',D27:'GPIO27, touch',D14:'GPIO14, touch',D12:'GPIO12, boot strap: harus LOW saat boot',D13:'GPIO13, touch',GND:'ground (0 V)',VIN:'masukan 5 V dari USB atau eksternal',D23:'GPIO23, SPI MOSI',D22:'GPIO22, I2C SCL',TX0:'GPIO1, UART0 TX (serial USB)',RX0:'GPIO3, UART0 RX (serial USB)',D21:'GPIO21, I2C SDA',D19:'GPIO19, SPI MISO',D18:'GPIO18, SPI SCK',D5:'GPIO5, SPI SS, boot strap',D17:'GPIO17, UART2 TX',D16:'GPIO16, UART2 RX',D4:'GPIO4, touch',D2:'GPIO2, LED onboard, boot strap',D15:'GPIO15, touch, boot strap','3V3':'keluaran 3,3 V'};
+const GEN={VCC:'daya (+5 V atau 3,3 V sesuai part)',GND:'ground (0 V)',SDA:'data I2C',SCL:'clock I2C',TRIG:'pemicu ukur (pulsa 10 mikrodetik)',ECHO:'balasan jarak (5 V, perlu pembagi tegangan ke ESP32)',DATA:'data 1-wire (perlu pull-up 10K)',OUT:'keluaran sensor',SIG:'sinyal PWM servo',IN:'sinyal kontrol dari ESP32',NO:'kontak normal terbuka',NC:'kontak normal tertutup',COM:'kontak bersama',A:'anoda (+, kaki panjang)',K:'katoda (-, sisi rata)','+':'positif','-':'negatif',AC1:'input AC (tidak berpolaritas)',AC2:'input AC (tidak berpolaritas)','-VO':'output DC negatif (0 V)','+VO':'output DC +5 V',L:'fase (kabel hidup)',N:'netral',W:'wiper (tengah), ke ADC',1:'ujung 1',2:'ujung 2',A1:'kontak A sisi 1',B1:'kontak B sisi 1',A2:'kontak A sisi 2',B2:'kontak B sisi 2',NC_:'tidak dipakai','12V':'suplai motor','5V':'suplai 5 V',ENA:'enable motor A (PWM)',ENB:'enable motor B (PWM)',IN1:'arah motor A',IN2:'arah motor A',IN3:'arah motor B',IN4:'arah motor B',OUT1:'keluaran motor A',OUT2:'keluaran motor A',OUT3:'keluaran motor B',OUT4:'keluaran motor B',COMM:''};
+const pinDesc=(o,p)=>(o.id==='esp32'?ESPD[p.n]:null)||GEN[p.n]||'';
+const lab=document.createElement('canvas');lab.style.cssText='position:absolute;left:0;top:0;pointer-events:none';scene.appendChild(lab);
+const WIRING=()=>['wire','solder','probe'].includes(state.tool);
+function drawLabels(){const W=scene.clientWidth,H=scene.clientHeight;if(!W||!H)return;const dpr=window.devicePixelRatio||1;
+  if(lab.width!==Math.round(W*dpr)||lab.height!==Math.round(H*dpr)){lab.width=Math.round(W*dpr);lab.height=Math.round(H*dpr);lab.style.width=W+'px';lab.style.height=H+'px'}
+  const c=lab.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+  if(!WIRING())return;c.font='8px PS2P';c.textBaseline='top';const seen=new Set();let k=0;
+  for(const n of [state.pending,state.hover]){if(!n)continue;const kk=key(n.pos);if(seen.has(kk))continue;seen.add(kk);
+    const sx=view.x+n.pos[0]*view.S,sy=view.y+n.pos[1]*view.S;if(sx<-20||sy<-20||sx>W+20||sy>H+20)continue;
+    let name,kd;if(n.ref.t==='p'){const o=byUid(n.ref.u),p=pinsOf(o)[n.ref.i];name=p.n.toUpperCase();kd=KIND[pinKind(o,p)]}else{name='PCB '+n.ref.q+','+n.ref.r;kd=['#3a3f48','#fff']}
+    const w=8*name.length+8,h=14;let rx=Math.max(2,Math.min(W-w-2,sx-w/2)),ry=k===0?sy-30:sy+16;if(ry<2)ry=sy+16;if(ry+h>H-2)ry=sy-30;
+    c.strokeStyle=kd[0];c.lineWidth=2;c.beginPath();c.moveTo(Math.round(sx),Math.round(sy));c.lineTo(Math.round(sx),Math.round(ry<sy?ry+h:ry));c.stroke();
+    c.fillStyle='#070d13';c.fillRect(rx-2,ry-2,w+4,h+4);c.fillStyle=kd[0];c.fillRect(rx,ry,w,h);c.fillStyle=kd[1];c.fillText(name,rx+4,ry+3);k++}
+}
+const SC=new Map();
+function sprite(o,st){const a=byId[o.id];const [w,h]=o.id==='perf'?[o.cols*G,o.rows*G]:[a.w,a.h];const k=o.id+'|'+(st.on?1:0)+'|'+(o.id==='servo'?st.t%130:0)+(o.id==='perf'?'|'+o.cols+'x'+o.rows:'');let cn=SC.get(k);if(!cn){cn=document.createElement('canvas');cn.width=w;cn.height=h;a.draw(cn.getContext('2d'),Object.assign({},st,o.id==='perf'?{cols:o.cols,rows:o.rows}:{}));SC.set(k,cn)}return cn}
+function renderWorld(c,clean,vis){
+  c.imageSmoothingEnabled=false;
+  const ph=state.run&&(Math.floor(state.t/2)%2===0),N=nets(),glows=[];
+  for(const o of M.objs){const [aw,ah]=dim(o);let on=ph;if(o.id==='led'){on=ph&&ledPowered(o,N);if(on)glows.push([o.x+16,o.y+28,38,'#ff7a7f'])}if(o.id==='esp32')on=state.run;if(o.id==='lamp'&&ph)glows.push([o.x+120,o.y+120,110,'#ffe27a']);
+    if(vis&&(o.x>vis.x1||o.y>vis.y1||o.x+aw<vis.x0||o.y+ah<vis.y0))continue;
+    c.save();c.translate(o.x,o.y);const a_=byId[o.id],r_=o.rot||0;if(r_===1)c.transform(0,1,-1,0,a_.h,0);else if(r_===2)c.transform(-1,0,0,-1,a_.w,a_.h);else if(r_===3)c.transform(0,-1,1,0,0,a_.w);c.drawImage(sprite(o,{on,t:state.t}),0,0);c.restore()}
+  M.traces.forEach(t=>{const b=byUid(t.b);if(!b)return;const [x1,y1]=holeXY(b,t.q1,t.r1),[x2,y2]=holeXY(b,t.q2,t.r2);const x=Math.min(x1,x2)-5,y=Math.min(y1,y2)-5,w=Math.abs(x2-x1)+10,h=Math.abs(y2-y1)+10;P(c,x,y,w,h,'#8d99a3');P(c,x,y,w,3,'#e8eef2');P(c,x,y+h-3,w,3,'#6c7882')});
+  M.wires.forEach(w=>wireDraw(c,w.col,route(w)));
+  glows.forEach(g=>glow(c,...g));
+  if(!clean&&state.hl){const ks=new Set();N.pins.forEach(q=>{if(N.root(q.k)===state.hl)ks.add(q.k)});M.wires.forEach(w=>[w.a,w.b].forEach(r=>{const k=key(refPos(r));if(N.root(k)===state.hl)ks.add(k)}));ks.forEach(k=>{const [x,y]=k.split(',').map(Number);ring(c,x,y,11,'#6ee7a1',3)})}
+  if(!clean&&WIRING()){if(state.hover)ring(c,state.hover.pos[0],state.hover.pos[1],10,'#fff',2);if(state.pending)ring(c,state.pending.pos[0],state.pending.pos[1],12,'#ffd23f',3)}
+  M.objs.filter(o=>o.note&&o.note.trim()).forEach((o,k)=>{const [aw]=dim(o),bx=o.x+aw-20,by=o.y-24;P(c,bx,by,22,22,'#070d13');P(c,bx+2,by+2,18,18,'#ffd23f');txt(c,k<9?String(k+1):'+',bx+7,by+4,'#1a1205',3)});
+  const so=clean?null:byUid(state.selObj);if(so){const [sw_,sh_]=dim(so);c.fillStyle='#fff';for(let x=0;x<sw_;x+=10){c.fillRect(so.x+x,so.y-3,6,2);c.fillRect(so.x+x,so.y+sh_+1,6,2)}for(let y=0;y<sh_;y+=10){c.fillRect(so.x-3,so.y+y,2,6);c.fillRect(so.x+sw_+1,so.y+y,2,6)}}
+}
+function drawScene(){const W=scene.clientWidth,H=scene.clientHeight;if(!W||!H)return;const dpr=window.devicePixelRatio||1,w=Math.round(W*dpr),h=Math.round(H*dpr);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;cv.style.width=W+'px';cv.style.height=H+'px'}
+  const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.fillStyle='#17232e';c.fillRect(0,0,w,h);
+  const s=view.S*dpr;c.setTransform(s,0,0,s,view.x*dpr,view.y*dpr);c.imageSmoothingEnabled=false;
+  const x0=-view.x/view.S,y0=-view.y/view.S,x1=x0+W/view.S,y1=y0+H/view.S;
+  const step=view.S<0.3?G*8:view.S<0.6?G*4:G,ds=Math.max(2,Math.round(1.5/view.S));c.fillStyle='#213645';
+  for(let y=Math.floor(y0/step)*step;y<y1;y+=step)for(let x=Math.floor(x0/step)*step;x<x1;x+=step)c.fillRect(x+7,y+7,ds,ds);
+  renderWorld(c,false,{x0,y0,x1,y1});drawLabels()}
+function applyView(){drawScene()}
+addEventListener('resize',()=>drawScene());
+function hoverAt(e){if(!WIRING()){if(state.hover){state.hover=null;drawScene()}return}
+  const [lx,ly]=toL(e),n=hitNode(lx,ly,Math.max(1,16/(11*view.S)));const a=n&&key(n.pos),b=state.hover&&key(state.hover.pos);if(a===b)return;
+  state.hover=n;state.hov=n?`${n.label}${n.desc?': '+n.desc:''}`:'';phone.querySelectorAll('[data-b=hov]').forEach(el=>el.textContent=state.hov);drawScene()}
+const toL=e=>{const r=scene.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.S,(e.clientY-r.top-view.y)/view.S]};
+function setMsg(s){state.msg=s;phone.querySelectorAll('[data-b=msg]').forEach(e=>e.textContent=s)}
+function handleTap(lx,ly){const t=state.tool;
+  if(t==='select'){const so=byUid(state.selObj);if(so){const hn=hitNode(lx,ly);if(hn&&hn.ref.t==='p'&&hn.ref.u===so.uid){const N=nets();state.hl=N.root(key(hn.pos));setMsg(`${hn.label}: ${hn.desc||'pin'}.`);drawScene();return}}
+    const o=objAt(lx,ly);state.selObj=o?o.uid:null;state.hl=null;state.msg=o?mountMsg(o):'';render();return}
+  const n=hitNode(lx,ly);
+  if(!n){state.pending=null;state.hl=null;setMsg(t==='wire'?'Tidak ada pin di situ. Ketuk pin atau lubang PCB.':'');drawScene();return}
+  if(t==='probe'){const N=nets(),root=N.root(key(n.pos)),mem=N.pins.filter(q=>N.root(q.k)===root).map(q=>q.o.name+'.'+q.p.n);state.hl=root;
+    const kind=mem.some(m=>/\.(GND|-VO)$/.test(m))?' GND (0 V)':mem.some(m=>/\.3V3$/.test(m))?' 3,3 V':mem.some(m=>/\.(VIN|\+VO)$/.test(m))?' 5 V':' sinyal';
+    setMsg(`${n.label}${n.desc?' ('+n.desc+')':''}. `+(mem.length?`NET${kind}: ${mem.slice(0,8).join(', ')}${mem.length>8?` +${mem.length-8} lagi`:''}`:'Belum tersambung ke pin apa pun.'));drawScene();return}
+  if(t==='wire'){
+    if(!state.pending){state.pending=n;state.hl=null;setMsg(`Titik A: ${n.label}${n.desc?' ('+n.desc+')':''}. Ketuk titik tujuan.`);drawScene();return}
+    if(key(state.pending.pos)===key(n.pos)){state.pending=null;setMsg('Dibatalkan.');drawScene();return}
+    const A=state.pending;state.pending=null;const w={col:WIRE_COLORS[state.wc][0],a:A.ref,b:n.ref,mode:'h'};M.wires.push(w);M.undo.push(()=>M.wires.splice(M.wires.indexOf(w),1));
+    const N=nets(),root=N.root(key(n.pos)),cnt=N.pins.filter(q=>N.root(q.k)===root).length;state.hl=root;
+    setMsg(`Kabel ${WIRE_COLORS[state.wc][1].toLowerCase()}: ${A.label} ke ${n.label}. NET ini kini ${cnt} pin.`);drawScene();return}
+  if(t==='solder'){const h=asHole(n);if(!h){setMsg('Solder dibuat antar lubang PCB. Ketuk lubang di atas PCB.');drawScene();return}
+    if(!state.pending){state.pending=h;setMsg(`Lubang A: ${h.label}. Ketuk lubang tujuan (satu baris atau satu kolom).`);drawScene();return}
+    const A=state.pending.ref,B=h.ref;state.pending=null;
+    if(A.q===B.q&&A.r===B.r){setMsg('Dibatalkan.');drawScene();return}
+    if(A.q!==B.q&&A.r!==B.r){setMsg('Jalur solder harus lurus: satu baris atau satu kolom.');drawScene();return}
+    const tr={b:A.b,q1:A.q,r1:A.r,q2:B.q,r2:B.r};M.traces.push(tr);M.undo.push(()=>M.traces.splice(M.traces.indexOf(tr),1));
+    setMsg(`Jalur solder PCB(${A.q},${A.r}) ke PCB(${B.q},${B.r}).`);drawScene()}
+}
+function placeAt(id,lx,ly){const a=byId[id];if(id==='perf'&&board()){setMsg('Prototype ini hanya mendukung satu PCB.');render();return}
+  const o=addObj(id,Math.round((lx-a.w/2)/G)*G,Math.round((ly-a.h/2)/G)*G);
+  M.undo.push(()=>{M.objs.splice(M.objs.indexOf(o),1)});state.selObj=o.uid;state.tool='select';state.sheet=null;state.msg=mountMsg(o);render()}
+function delSel(){const o=byUid(state.selObj);if(!o)return;const ws=M.wires.filter(w=>(w.a.u===o.uid||w.b.u===o.uid||w.a.b===o.uid||w.b.b===o.uid)),ts=M.traces.filter(t=>t.b===o.uid),idx=M.objs.indexOf(o);
+  M.wires=M.wires.filter(w=>!ws.includes(w));M.traces=M.traces.filter(t=>!ts.includes(t));M.objs.splice(idx,1);
+  M.undo.push(()=>{M.objs.splice(idx,0,o);M.wires.push(...ws);M.traces.push(...ts)});state.selObj=null;state.msg=`${o.name} dihapus (beserta ${ws.length} kabel).`;render()}
+const ptrs=new Map();let pinch=0,drag=null;
+scene.addEventListener('pointerdown',e=>{hoverAt(e);ptrs.set(e.pointerId,[e.clientX,e.clientY]);scene.setPointerCapture(e.pointerId);
+  if(ptrs.size===2){drag=null;const [a,b]=[...ptrs.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);return}
+  drag={sx:e.clientX,sy:e.clientY,moved:false,o:null};
+  if(state.tool==='select'){const [lx,ly]=toL(e);const o=objAt(lx,ly);if(o){drag.o=o;drag.ox=o.x;drag.oy=o.y;if(o.id==='perf'){drag.mates=M.objs.filter(q=>q!==o&&MOUNT.includes(q.id)&&(mountInfo(q)||{n:0}).n>0).map(q=>({q,x:q.x,y:q.y}))}}}
+  scene.style.cursor='grabbing'});
+scene.addEventListener('pointermove',e=>{const prev=ptrs.get(e.pointerId);if(!prev){hoverAt(e);return}
+  if(ptrs.size===2){ptrs.set(e.pointerId,[e.clientX,e.clientY]);const [a,b]=[...ptrs.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch){const r=scene.getBoundingClientRect();zoomAt(d/pinch,(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top)}pinch=d;return}
+  if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.hypot(dx,dy)>4)drag.moved=true;
+  if(drag.o){if(drag.moved){const [aw,ah]=dim(drag.o);drag.o.x=Math.round((drag.ox+dx/view.S)/G)*G;drag.o.y=Math.round((drag.oy+dy/view.S)/G)*G;if(drag.mates)drag.mates.forEach(m=>{m.q.x=m.x+(drag.o.x-drag.ox);m.q.y=m.y+(drag.o.y-drag.oy)});drawScene()}}
+  else{view.x+=e.clientX-prev[0];view.y+=e.clientY-prev[1];applyView()}
+  ptrs.set(e.pointerId,[e.clientX,e.clientY])});
+scene.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&state.hover){state.hover=null;state.hov='';phone.querySelectorAll('[data-b=hov]').forEach(el=>el.textContent='');drawScene()}});
+const endp=e=>{ptrs.delete(e.pointerId);pinch=0;scene.style.cursor='grab';if(e.pointerType==='touch'&&state.hover){state.hover=null;state.hov='';drawScene()}if(!drag||ptrs.size)return;const d=drag;drag=null;
+  if(d.o&&d.moved){state.selObj=d.o.uid;state.msg=mountMsg(d.o);render();return}
+  if(!d.moved&&e.type==='pointerup'){const [lx,ly]=toL(e);handleTap(lx,ly)}};
+scene.addEventListener('pointerup',endp);scene.addEventListener('pointercancel',endp);
+function zoomAt(f,cx,cy){const n=Math.max(0.05,Math.min(200,view.S*f));const r=n/view.S;view.x=cx-(cx-view.x)*r;view.y=cy-(cy-view.y)*r;view.S=n;applyView()}
+function zoom(d){zoomAt(d>0?1.25:0.8,scene.clientWidth/2,scene.clientHeight/2)}
+scene.addEventListener('wheel',e=>{e.preventDefault();const r=scene.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.002),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+function resetView(S){view.S=S;const W=scene.clientWidth||390,H=scene.clientHeight||700;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;M.objs.forEach(o=>{const [aw,ah]=dim(o);x0=Math.min(x0,o.x);y0=Math.min(y0,o.y);x1=Math.max(x1,o.x+aw);y1=Math.max(y1,o.y+ah)});
+  if(x1<x0){view.x=8;view.y=8}else{const f=Math.min(1,(W-24)/(x1-x0));view.S=Math.max(0.25,f<1?f:S);view.x=(W-(x1-x0)*view.S)/2-x0*view.S;view.y=Math.max(8,(H*0.42-(y1-y0)*view.S/2))-y0*view.S+0}applyView()}
+demo();
+
+/* ================= icons (8x8 pixel maps -> crisp svg) ================= */
+const IC={
+ sel:['#.......','##......','###.....','####....','#####...','######..','####....','.##.....'],
+ wire:['......##','.....##.','....##..','###.##..','#.###...','#.......','#.......','#.......'],
+ solder:['.....##.','....###.','...###..','..###...','.###....','##.#....','#.......','........'],
+ probe:['.......#','......##','.....##.','....##..','...##...','..##....','.##.....','##......'],
+ run:['.#......','.##.....','.###....','.####...','.####...','.###....','.##.....','.#......'],
+ pause:['........','.##..##.','.##..##.','.##..##.','.##..##.','.##..##.','.##..##.','........'],
+ stop:['........','.######.','.######.','.######.','.######.','.######.','.######.','........'],
+ code:['..#..#..','.#....#.','#......#','........','........','#......#','.#....#.','..#..#..'],
+ term:['........','#......#','.#......','..#.....','.#......','#...###.','........','........'],
+ warn:['...##...','...##...','..####..','..####..','.##..##.','.##..##.','########','........'],
+ scope:['........','..##....','.#..#...','#....#..','......#.','.......#','........','........'],
+ plus:['...##...','...##...','...##...','########','########','...##...','...##...','...##...'],
+ minus:['........','........','........','########','########','........','........','........'],
+ menu:['........','########','........','########','........','########','........','........'],
+ undo:['..#.....','.##.....','########','.##....#','..#....#','.......#','.....###','........'],
+ share:['.....##.','....#..#','.##..##.','#..#....','.##.##..','....#..#','.....##.','........'],
+ up:['...##...','..####..','.######.','########','...##...','...##...','...##...','........'],
+ down:['...##...','...##...','...##...','########','.######.','..####..','...##...','........'],
+ left:['...#....','..##....','.#######','########','.#######','..##....','...#....','........'],
+ right:['....#...','....##..','#######.','########','#######.','....##..','....#...','........'],
+ chip:['.#.##.#.','########','##....##','##.##.##','##.##.##','##....##','########','.#.##.#.'],
+ back:['....#...','...##...','..###...','.#####..','..###...','...##...','....#...','........']
+};
+function icon(n,cls){let d='';IC[n].forEach((r,y)=>{for(let x=0;x<8;x++)if(r[x]==='#')d+=`M${x} ${y}h1v1h-1z`});return `<svg class="${cls||'ic'}" viewBox="0 0 8 8" shape-rendering="crispEdges"><path d="${d}"/></svg>`}
+
+/* ================= content ================= */
+const CODE=['#include <Arduino.h>','','const int LED = 2;','const int BUZZER = 21;','const int TOMBOL = 4;','','void setup() {','  pinMode(LED, OUTPUT);','  pinMode(BUZZER, OUTPUT);','  pinMode(TOMBOL, INPUT_PULLUP);','  Serial.begin(115200);','}','','void loop() {','  bool terbuka = digitalRead(TOMBOL) == LOW;','  digitalWrite(BUZZER, terbuka);','  digitalWrite(LED, HIGH);','  Serial.println("LED menyala");','  delay(500);','  digitalWrite(LED, LOW);','  Serial.println("LED mati");','  delay(500);','}'];
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const hl=l=>esc(l).replace(/(\/\/.*)|(&lt;[A-Za-z.]+&gt;|"[^"]*")|\b(void|const|int|bool|include)\b|\b(\d+)\b|\b(pinMode|digitalWrite|digitalRead|begin|println|delay)\b|\b(OUTPUT|INPUT_PULLUP|HIGH|LOW|Serial)\b/g,(m,a,b,c,d,e,f)=>a?`<span class=c>${m}</span>`:b?`<span class=s>${m}</span>`:c?`<span class=k>${m}</span>`:d?`<span class=d>${m}</span>`:e?`<span class=f>${m}</span>`:`<span class=k>${m}</span>`);
+const codeHTML=()=>`<div class="code">${CODE.map((l,i)=>`<div class="cl" data-ln="${i+1}"><span class="n">${i+1}</span><span>${hl(l)||' '}</span></div>`).join('')}</div>`;
+const serialHTML=()=>`<div class="serial" data-b="serial">${state.serial.join('\n')}</div>`;
+const WARNS=[['!','#ffd23f','Floating input: BTN1 on GPIO4. Add a pull-up resistor.'],['i','#4aa3df','R1 220 ohm limits LED1 to 4.5 mA. Safe.'],['!','#ffd23f','GPIO2 drives LED1 and the boot strap pin. Check at upload.'],['i','#6ee7a1','Mains: brown to L, blue to N on HLK-PM01. Output 5.0 V.']];
+const warnHTML=()=>WARNS.map(w=>`<div class="warn"><b style="background:${w[1]}">${w[0]}</b><span>${w[2]}</span></div>`).join('');
+const scopeHTML=()=>`<div style="padding:8px"><div class="dim" style="margin-bottom:6px">GPIO2 &nbsp; 1 s/div</div><canvas data-scope width="150" height="30" style="width:300px;height:60px;background:#06100a;display:block"></canvas></div>`;
+const WIRE_COLORS=[['#e5484d','Merah','+V / VCC','umum'],['#2a2f3a','Hitam','GND','umum'],['#ffd23f','Kuning','Sinyal','umum'],['#6ee7a1','Hijau','Sinyal','umum'],['#4aa3df','Biru','Netral N','IEC, belum diverifikasi'],['#9b6a3a','Coklat','Fase L','IEC, belum diverifikasi'],['#ff9a3c','Oranye','Sinyal','umum'],['#f1f1f1','Putih','Sinyal','umum']];
+const wireStrip=(style)=>state.tool!=='wire'?'':`<div class="wire-strip px" style="${style}"><div class="rowc" style="flex-wrap:wrap">${WIRE_COLORS.map((w,i)=>`<button class="sw${i===state.wc?' on':''}" data-act="wc" data-i="${i}" style="background:${w[0]}"></button>`).join('')}</div><div data-b="hint" style="margin-top:4px;line-height:12px">${hintText()}</div></div>`;
+const hintText=()=>{const w=WIRE_COLORS[state.wc];return `${w[1]}: biasanya <b style="color:var(--cuhi)">${w[2]}</b> <span class="dim">(${w[3]})</span>`};
+const toolBtn=(t,label,sq)=>`<button class="btn${sq?' sq':''}${state.tool===t?' on':''}" data-act="tool" data-t="${t}" data-tool="${t}" title="${label}">${icon(t==='select'?'sel':t)}${sq?'':label}</button>`;
+const runBtns=(sq)=>`<button class="btn run${sq?' sq':''}" data-act="run">${icon('run')}</button><button class="btn pause${sq?' sq':''}" data-act="pause">${icon('pause')}</button><button class="btn stop${sq?' sq':''}" data-act="stop">${icon('stop')}</button>`;
+const cardsHTML=()=>CATS.map(c=>`<button class="tab${state.cat===c?' on':''}" data-act="cat" data-c="${c}" style="font-size:8px">${c}</button>`).join('');
+const trayHTML=(wrap)=>`<div class="${wrap||'rowc'} scroll" style="overflow-x:auto;${wrap?'':'padding:6px 4px'}" data-b="tray">${A.filter(a=>state.cat==='SEMUA'||a.cat===state.cat).map(a=>`<button class="card${state.sel===a.id?' on':''}" data-act="asset" data-id="${a.id}"><div class="im"><canvas data-asset="${a.id}"></canvas></div><span>${a.name}</span></button>`).join('')}</div>`;
+const paneContent=tab=>tab==='code'?codeHTML():tab==='serial'?serialHTML():tab==='warn'?warnHTML():scopeHTML();
+const statusHTML=()=>`<span class="chip"><span class="dot" data-b="dot"></span><span data-b="status">IDLE</span></span><span class="chip" data-b="clock">00:00.0</span>`;
+
+/* ================= variants ================= */
+const INFO={
+esp32:['Mikrokontroler (otak) ESP32 DevKit V1, 30 pin.','Menjalankan sketch Anda: membaca sensor, menyalakan LED, menggerakkan servo, dan terhubung lewat WiFi atau Bluetooth.','3V3, GND, VIN (5V), GPIO 0-39, ADC, DAC, PWM, I2C, SPI, UART.'],
+perf:['Papan PCB berlubang (perfboard). Setiap lubang berdiri sendiri, tidak saling tersambung.','Tempat merakit rangkaian secara permanen. ESP32 dan komponen dimasukkan ke lubang, lalu disambung dengan jalur solder atau kabel.','Lubang 2,54 mm, ukuran bebas sampai 60x60.'],
+led:['LED, dioda pemancar cahaya.','Indikator: menyala saat dialiri arus. Selalu pasang resistor seri agar tidak terbakar.','Kaki panjang = anoda (+), kaki pendek = katoda (-).'],
+res:['Resistor 220 ohm.','Membatasi arus. Dipasang seri dengan LED supaya arus aman (sekitar 4,5 mA dari 3,3 V).','2 kaki, tidak berpolaritas.'],
+btn:['Tombol tekan (tactile).','Memberi input ke ESP32: tersambung saat ditekan. Baca dengan digitalRead, pakai pull-up.','4 kaki: dua pasang yang tersambung saat ditekan.'],
+sw:['Saklar geser.','Memutus atau menyambung jalur secara tetap, misalnya sebagai saklar daya.','3 kaki: tengah dan dua sisi.'],
+pot:['Potensiometer, resistor yang bisa diputar.','Pembagi tegangan variabel. Dibaca dengan analogRead (ADC) untuk kecerahan, volume, dsb.','3 kaki: ujung 1, wiper (tengah), ujung 2.'],
+buzz:['Buzzer.','Mengeluarkan bunyi. Nada diatur dari kode dengan PWM atau fungsi tone.','2 kaki: + dan -.'],
+ldr:['LDR, resistor peka cahaya.','Sensor cahaya: hambatan turun saat terang. Dipasang dengan resistor sebagai pembagi tegangan lalu dibaca ADC.','2 kaki, tidak berpolaritas.'],
+dht:['DHT22, sensor suhu dan kelembapan.','Mengukur suhu dan kelembapan udara. Butuh library DHT. Di app, nilainya diatur dengan slider.','VCC, DATA, NC, GND.'],
+hcsr:['HC-SR04, sensor jarak ultrasonik.','Mengukur jarak benda (2-400 cm) dengan pantulan suara. Di app, jarak diatur dengan slider.','VCC, TRIG, ECHO, GND. ECHO 5V perlu pembagi tegangan ke ESP32.'],
+pir:['PIR, sensor gerak inframerah.','Mendeteksi gerakan manusia. Output HIGH saat ada gerakan.','VCC, OUT, GND.'],
+oled:['Layar OLED SSD1306 (I2C).','Menampilkan teks dan grafik kecil. Pakai library Adafruit SSD1306 dan GFX.','VCC, GND, SCL, SDA.'],
+lcd:['LCD 16x2 dengan modul I2C.','Menampilkan 2 baris teks, 16 karakter per baris, lewat 2 kabel data saja.','VCC, GND, SDA, SCL.'],
+servo:['Servo SG90.','Motor yang bisa diputar ke sudut tertentu (0-180 derajat) lewat sinyal PWM. Untuk lengan robot, pintu, dsb.','Coklat = GND, merah = 5V, oranye = sinyal.'],
+motor:['Motor DC.','Berputar saat diberi tegangan. Jangan dihubungkan langsung ke pin ESP32, pakai driver seperti L298N.','2 terminal.'],
+l298:['L298N, driver motor.','Mengatur arah dan kecepatan motor DC dari sinyal ESP32 (PWM).','IN1-IN4, ENA/ENB, OUT1-OUT4, 12V, GND, 5V.'],
+relay:['Modul relay 5V.','Saklar yang dikendalikan sinyal: ESP32 menyambung atau memutus beban lain, termasuk lampu AC.','VCC, GND, IN; COM, NO, NC.'],
+hlk:['HLK-PM01, modul AC 220 V ke DC 5 V (3 W).','Mengubah listrik rumah menjadi 5 V untuk ESP32. Jarak pin 29,4 x 15,4 mm tidak mengikuti grid 2,54 mm, jadi disambung dengan kabel, bukan dipasang di PCB. Salah pasang berbahaya.','AC1 dan AC2 (input, tidak berpolaritas), -VO dan +VO (output).'],
+psu:['PSU 5 V 2 A (adaptor DC).','Sumber daya DC siap pakai, dengan batas arus 2 A.','+ dan -.'],
+plug:['Colokan AC (sumber listrik rumah).','Sumber 220 V untuk modul HLK-PM01 atau relay. Hanya untuk simulasi.','Fase L dan netral N.'],
+lamp:['Lampu AC.','Beban untuk relay: menyala saat relay menyambung.','2 kabel.']
+};
+const TOOLINFO={
+ select:['PILIH','Ketuk part untuk memilih dan membaca penjelasannya. Geser untuk memindah. Tombol PUTAR memutar 90 derajat.'],
+ wire:['KABEL','Ketuk dua pin atau lubang untuk menyambung. Pilih warna dan peran kabel.'],
+ solder:['SOLDER','Seret antar lubang yang bersebelahan di perfboard untuk membuat jalur solder.'],
+ probe:['UKUR','Ketuk dua titik rangkaian untuk membaca tegangan dan arus (multimeter).']};
+const infoHTML=()=>{const a=byId[state.sel],i=INFO[state.sel];return `<div class="l"><canvas data-asset="${a.id}" data-big="1"></canvas></div><div class="r"><div class="t">${a.name}</div><div class="h">APA ITU</div><div>${i[0]}</div><div class="h">UNTUK APA</div><div>${i[1]}</div><div class="h">PIN</div><div>${i[2]}</div><div class="h">UKURAN ASLI</div><div>${a.mm}</div><div style="margin-top:8px"><button class="btn on" data-act="place">+ TARUH DI MEJA</button></div></div>`};
+const qa=s=>esc(s||'').replace(/"/g,'&quot;');
+const toolStrip=()=>{const tl=TOOLINFO[state.tool];const so=byUid(state.selObj);
+  if(so&&state.tool==='select'){const a=byId[so.id],i=INFO[so.id]||['','',''],pn=pinsOf(so).map(p=>p.n);
+    return `<div class="tool-strip px scroll" style="--fill:var(--bg1);max-height:300px;overflow:auto"><div class="rowc" style="gap:6px"><span class="chip" style="margin:0;color:var(--cuhi)">${so.name}</span><span class="title" style="font-size:10px">${a.name}</span></div>
+    <div class="msg" data-b="msg" style="margin-top:3px">${esc(state.msg||'')}</div>
+    <div class="dim" style="margin-top:4px">APA ITU</div><div style="line-height:12px">${i[0]}</div>
+    <div class="dim" style="margin-top:4px">UNTUK APA</div><div style="line-height:12px">${i[1]}</div>
+    <div class="dim" style="margin-top:4px">PIN (ketuk pin di layar untuk arti dan fungsinya)</div><div style="line-height:12px">${pn.length?(pn.length>12?pn.slice(0,12).join(' ')+' ... ('+pn.length+' pin)':pn.join(' ')):'(papan, tanpa pin)'}</div><div class="rowc" style="flex-wrap:wrap;margin-top:3px">${[...new Set(pinsOf(so).map(p=>pinKind(so,p)))].map(k=>`<span class="chip" style="background:${KIND[k][0]};color:#fff;margin:2px 3px 2px 0">${KINDTXT[k]}</span>`).join('')}</div>
+    <div class="dim" style="margin-top:4px">UKURAN ASLI</div><div style="line-height:12px">${a.mm}</div><div class="dim" style="margin-top:4px">KOMENTAR (ikut tercetak di gambar teknik)</div><input class="note-in" data-note maxlength="80" placeholder="Tulis catatan untuk part ini..." value="${qa(so.note)}">
+    ${so.id==='perf'?`<div class="dim" style="margin-top:4px">UKURAN PCB (bisa diubah)</div><div class="rowc" style="flex-wrap:wrap;gap:4px"><button class="btn sm" data-act="bsz" data-d="c-2">KOLOM -</button><span>${so.cols}</span><button class="btn sm" data-act="bsz" data-d="c+2">KOLOM +</button><button class="btn sm" data-act="bsz" data-d="r-2">BARIS -</button><span>${so.rows}</span><button class="btn sm" data-act="bsz" data-d="r+2">BARIS +</button></div>`:''}<div class="rowc" style="justify-content:flex-end;margin-top:2px;gap:4px">${so.id!=='perf'?`<button class="btn sm" data-act="rot">PUTAR 90</button>`:''}<button class="btn sm" data-act="del">HAPUS</button></div></div>`}
+  return `<div class="tool-strip px" style="--fill:var(--bg1)"><div class="rowc" style="gap:8px;align-items:flex-start"><span class="chip" style="margin:0;color:var(--cuhi)">${tl[0]}</span><span style="line-height:12px;flex:1">${tl[1]}</span></div>${state.tool==='wire'?`<div class="rowc" style="flex-wrap:wrap;margin-top:6px">${WIRE_COLORS.map((w,i)=>`<button class="sw${i===state.wc?' on':''}" data-act="wc" data-i="${i}" style="background:${w[0]}"></button>`).join('')}</div><div data-b="hint" style="margin-top:2px;line-height:12px">${hintText()}</div>`:''}<div class="msg hov" data-b="hov">${esc(state.hov||'')}</div><div class="msg" data-b="msg">${esc(state.msg||'')}</div></div>`};
+function exportImg(){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  M.objs.forEach(o=>{const [aw,ah]=dim(o);x0=Math.min(x0,o.x);y0=Math.min(y0,o.y-26);x1=Math.max(x1,o.x+aw+4);y1=Math.max(y1,o.y+ah)});
+  M.wires.forEach(w=>route(w).forEach(q=>{x0=Math.min(x0,q[0]-6);y0=Math.min(y0,q[1]-6);x1=Math.max(x1,q[0]+8);y1=Math.max(y1,q[1]+8)}));
+  if(x1<x0){return ''}x0-=16;y0-=16;x1+=16;y1+=16;
+  const tc=document.createElement('canvas');tc.width=Math.round(x1-x0);tc.height=Math.round(y1-y0);const c=tc.getContext('2d');c.fillStyle='#17232e';c.fillRect(0,0,tc.width,tc.height);c.translate(-x0,-y0);renderWorld(c,true,null);return tc.toDataURL()}
+const exportHTML=()=>{const url=exportImg(),nl=M.objs.filter(o=>o.note&&o.note.trim()),used=[...new Map(M.wires.map(w=>[w.col,w])).values()];
+  const H=s=>`<div class="title" style="font-size:10px;color:var(--cuhi);margin:10px 0 4px">${s}</div>`;
+  return `<div class="abs scroll" style="inset:0;z-index:30;background:var(--bg0);padding:8px 10px;overflow:auto"><div class="rowc" style="justify-content:space-between"><span class="title" style="font-size:12px">GAMBAR TEKNIK</span><button class="btn sm" data-act="closeexp">TUTUP</button></div>
+  <div class="dim" style="margin:4px 0 6px">Pratinjau ekspor. blink.ino, PCB ${(board()||{}).cols}x${(board()||{}).rows}.</div>
+  <div class="px in" style="padding:6px"><img src="${url}" style="width:100%;image-rendering:pixelated;display:block"></div>
+  ${H('CATATAN')}${nl.length?nl.map((o,k)=>`<div class="warn"><b style="background:#ffd23f">${k+1}</b><span>${o.name} ${byId[o.id].name}: ${esc(o.note)}</span></div>`).join(''):'<div class="dim">Belum ada komentar. Pilih sebuah part lalu tulis komentar.</div>'}
+  ${H('LEGENDA KABEL')}${used.length?used.map(w=>{const c=WIRE_COLORS.find(x=>x[0]===w.col)||[w.col,'Warna','-','kustom'];return `<div class="rowc" style="gap:8px;margin:4px 0"><span class="sw" style="background:${w.col};margin:2px"></span><span style="line-height:12px">${c[1]} = ${c[2]} <span class="dim">(${c[3]})</span></span></div>`}).join(''):'<div class="dim">Belum ada kabel.</div>'}
+  ${H('DAFTAR PART')}${M.objs.filter(o=>o.id!=='perf').map(o=>{const m=mountInfo(o);return `<div style="line-height:14px">${o.name} ${byId[o.id].name} <span class="dim">${MOUNT.includes(o.id)?(m&&m.n?'di PCB '+m.n+'/'+m.total:'bebas'):'kabel'}</span></div>`}).join('')}
+  <div class="dim" style="margin-top:10px;line-height:12px">Format: PNG, SVG, PDF (belum dibuat di prototype). Warna AC (coklat/biru) belum diverifikasi.</div></div>`};
+const dock=(t,label)=>`<button class="dk${state.tool===t?' on':''}" data-act="tool" data-t="${t}" data-tool="${t}">${icon(t==='select'?'sel':t)}<span>${label}</span></button>`;
+const VARIANTS={
+A:{name:'Dock',scale:1,html:()=>`
+ <div class="abs" style="left:0;right:0;top:0;height:50px;padding:5px 5px 0;z-index:6"><div class="px rowc" style="height:38px;padding:0 6px;gap:6px">
+   ${icon('menu')}<span class="title" style="font-size:8px;white-space:nowrap">alarm-pintu.ino</span><span class="chip" style="white-space:nowrap">PCB ${(board()||{}).cols}x${(board()||{}).rows}</span>
+   <span class="rowc" style="margin-left:auto">${runBtns(true).replace(/ sq/g,' sq sm2')}</span></div></div>
+ <div class="abs" id="scene-slot" style="inset:50px 0 0 0"></div>
+ <div class="hud" style="left:6px;top:58px">${statusHTML()}</div>
+ <div class="hud" style="right:6px;top:58px"><button class="btn sm" data-act="undo">${icon('undo')}</button><button class="btn sm" data-act="export">${icon('share')}</button><button class="btn sm" data-act="zoom" data-d="1">${icon('plus')}</button><button class="btn sm" data-act="zoom" data-d="-1">${icon('minus')}</button></div>
+ ${state.sheet?'':toolStrip()}
+ ${state.sheet==='assets'?`<div class="sheet px" style="bottom:70px;height:380px;--fill:var(--bg1);display:flex;flex-direction:column"><div class="tabs scroll" style="overflow-x:auto;flex:none">${cardsHTML()}</div><div style="flex:none">${trayHTML()}</div><div class="scroll" style="flex:1;overflow:auto"><div class="info px in" data-b="info">${infoHTML()}</div></div></div>`:''}
+ ${state.sheet==='code'?`<div class="sheet px" style="bottom:70px;height:300px;--fill:var(--bg1)"><div class="tabs"><button class="tab${state.tab==='code'?' on':''}" data-act="tab" data-t="code">KODE</button><button class="tab${state.tab==='serial'?' on':''}" data-act="tab" data-t="serial">SERIAL</button><button class="tab${state.tab==='warn'?' on':''}" data-act="tab" data-t="warn">PERINGATAN</button><button class="tab${state.tab==='scope'?' on':''}" data-act="tab" data-t="scope">SCOPE</button></div><div class="scroll" style="height:250px;overflow:auto;background:#0b141b">${paneContent(state.tab)}</div></div>`:''}
+ ${state.export?exportHTML():''}
+ <div class="abs px rowc" style="left:4px;right:4px;bottom:6px;height:56px;padding:0 2px;z-index:7">
+   ${dock('select','PILIH')}${dock('wire','KABEL')}${dock('solder','SOLDER')}${dock('probe','UKUR')}
+   <button class="dk${state.sheet==='assets'?' on':''}" data-act="sheet" data-s="assets">${icon('chip')}<span>PARTS</span></button>
+   <button class="dk${state.sheet==='code'?' on':''}" data-act="sheet" data-s="code">${icon('code')}<span>KODE</span></button></div>`}
+};
+
+/* ================= render / dynamic refresh ================= */
+const phone=document.getElementById('phone');
+function paintAssets(root){root.querySelectorAll('canvas[data-asset]').forEach(cn=>{const a=byId[cn.dataset.asset];const box=cn.dataset.big?110:60,f=Math.min(1,box/Math.max(a.w,a.h));
+  const src=document.createElement('canvas');src.width=a.w;src.height=a.h;a.draw(src.getContext('2d'),{on:true,t:3});
+  const tw=Math.max(1,Math.round(a.w*f)),th=Math.max(1,Math.round(a.h*f));cn.width=tw;cn.height=th;const c=cn.getContext('2d');c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(src,0,0,tw,th);cn.style.width=tw+'px';cn.style.height=th+'px'})}
+function render(){
+  const v=VARIANTS[state.v];phone.innerHTML=v.html();
+  const slot=phone.querySelector('#scene-slot');slot.appendChild(scene);resetViewKeep(v.scale);
+  paintAssets(phone);refreshDyn();
+  document.getElementById('vlabel').textContent=state.v+' ('+v.name+')';
+  const u=new URL(location.href);u.searchParams.set('variant',state.v);history.replaceState(null,'',u)}
+function resetViewKeep(S){if(!view.init){view.init=1;resetView(S)}else applyView()}
+function mmss(){const ms=state.t*250;const m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60,d=Math.floor(ms/100)%10;return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+d}
+function refreshDyn(){
+  drawScene();
+  phone.querySelectorAll('[data-b=clock]').forEach(e=>e.textContent=mmss());
+  phone.querySelectorAll('[data-b=status]').forEach(e=>e.textContent=state.run?'RUN':state.t?'PAUSE':'IDLE');
+  phone.querySelectorAll('[data-b=dot]').forEach(e=>e.className='dot'+(state.run?' rd':''));
+  phone.querySelectorAll('[data-b=serial]').forEach(e=>{e.textContent=state.serial.join('\n');e.parentElement.scrollTop=1e5});
+  phone.querySelectorAll('[data-b=hint]').forEach(e=>e.innerHTML=hintText());
+  phone.querySelectorAll('[data-tool]').forEach(e=>e.classList.toggle('on',e.dataset.tool===state.tool));
+  phone.querySelectorAll('.card[data-id]').forEach(e=>e.classList.toggle('on',e.dataset.id===state.sel));
+  const on=state.run&&(Math.floor(state.t/2)%2===0),hot=on?[17,18]:state.run?[20,21]:[];
+  phone.querySelectorAll('.cl').forEach(e=>e.classList.toggle('hot',hot.includes(+e.dataset.ln)));
+  phone.querySelectorAll('canvas[data-scope]').forEach(cn=>{const c=cn.getContext('2d');c.fillStyle='#06100a';c.fillRect(0,0,150,30);c.fillStyle='#1b3a28';for(let x=0;x<150;x+=15)c.fillRect(x,0,1,30);
+    c.fillStyle='#6ee7a1';const H=state.hist.slice(-30);H.forEach((v,i)=>{const x=i*5;c.fillRect(x,v?5:22,5,2);if(i&&H[i-1]!==v)c.fillRect(x,5,1,19)})});
+}
+function tick(){state.t++;const on=Math.floor(state.t/2)%2===0;state.hist.push(on?1:0);
+  if(state.t%2===1){state.serial.push(on?'LED menyala':'LED mati');if(state.serial.length>40)state.serial.shift()}refreshDyn()}
+setInterval(()=>{if(state.run)tick()},250);
+phone.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;if(suppressClick)return;
+  if(a==='run'){state.run=true}
+  else if(a==='pause'){state.run=false}
+  else if(a==='stop'){state.run=false;state.t=0;state.hist=[];state.serial=['ESP32 ready @ 115200 baud']}
+  else if(a==='tool'){state.tool=b.dataset.t;state.pending=null;state.hover=null;state.hov='';state.hl=null;state.selObj=null;state.msg='';render();return}
+  else if(a==='del'){delSel();return}
+  else if(a==='rot'){const o=byUid(state.selObj);if(o&&o.id!=='perf'){o.rot=((o.rot||0)+1)%4;M.undo.push(()=>{o.rot=((o.rot||0)+3)%4});state.msg=mountMsg(o);render()}return}
+  else if(a==='bsz'){const o=byUid(state.selObj);if(o&&o.id==='perf'){const d=b.dataset.d,k=d[0]==='c'?'cols':'rows',v=+d.slice(1);o[k]=clamp(o[k]+v,6,60);state.msg=mountMsg(o);render()}return}
+  else if(a==='export'){state.export=true;render();return}
+  else if(a==='closeexp'){state.export=false;render();return}
+  else if(a==='undo'){const f=M.undo.pop();if(f){f();state.selObj=null;state.hl=null;state.pending=null;state.msg='Dibatalkan.';render()}return}
+  else if(a==='place'){const w=scene.clientWidth/2,h=scene.clientHeight*0.4;placeAt(state.sel,(w-view.x)/view.S,(h-view.y)/view.S);return}
+  else if(a==='wc'){state.wc=+b.dataset.i;phone.querySelectorAll('.sw').forEach((s,i)=>s.classList.toggle('on',i===state.wc))}
+  else if(a==='sheet'){state.sheet=state.sheet===b.dataset.s?null:b.dataset.s;render();return}
+  else if(a==='tab'){state.tab=b.dataset.t;render();return}
+  else if(a==='drawer'){state.drawer=!state.drawer;render();return}
+  else if(a==='cat'){state.cat=b.dataset.c;render();return}
+  else if(a==='asset'){state.sel=b.dataset.id;phone.querySelectorAll('[data-b=info]').forEach(e=>e.innerHTML=infoHTML());paintAssets(phone)}
+  else if(a==='zoom'){zoom(+b.dataset.d)}
+  else if(a==='pan'){view.x+=+b.dataset.x;view.y+=+b.dataset.y;applyView()}
+  refreshDyn()});
+function setV(k){state.v=k;state.sheet=null;state.drawer=false;state.tab='code';render()}
+document.getElementById('vbar').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const ks=Object.keys(VARIANTS);setV(ks[(ks.indexOf(state.v)+ +b.dataset.v+ks.length)%ks.length])});
+addEventListener('keydown',e=>{if(/input|textarea/i.test(e.target.tagName))return;const ks=Object.keys(VARIANTS);if(e.key==='ArrowRight')setV(ks[(ks.indexOf(state.v)+1)%ks.length]);if(e.key==='ArrowLeft')setV(ks[(ks.indexOf(state.v)+ks.length-1)%ks.length])});
+phone.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('[data-note]')){const o=byUid(state.selObj);if(o){o.note=e.target.value;drawScene()}}});
+let suppressClick=false,td=null,ghost=null;
+phone.addEventListener('pointerdown',e=>{const c=e.target.closest('.card[data-id]');if(c)td={id:c.dataset.id,x:e.clientX,y:e.clientY,on:false}});
+addEventListener('pointermove',e=>{if(!td)return;const dx=e.clientX-td.x,dy=e.clientY-td.y;
+  if(!td.on&&((Math.abs(dy)>14&&Math.abs(dy)>Math.abs(dx))||Math.hypot(dx,dy)>40)){td.on=true;const a=byId[td.id];ghost=document.createElement('canvas');ghost.width=a.w;ghost.height=a.h;a.draw(ghost.getContext('2d'),{on:true,t:3});
+    Object.assign(ghost.style,{position:'fixed',zIndex:200,pointerEvents:'none',opacity:.85,transform:'translate(-50%,-50%)',width:a.w*view.S+'px',height:a.h*view.S+'px',imageRendering:'pixelated'});document.body.appendChild(ghost)}
+  if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px'}});
+addEventListener('pointerup',e=>{if(!td)return;const was=td.on;if(ghost){ghost.remove();ghost=null}
+  if(was){const over=document.elementFromPoint(e.clientX,e.clientY);if(over&&scene.contains(over)){const [lx,ly]=toL(e);placeAt(td.id,lx,ly)}suppressClick=true;setTimeout(()=>{suppressClick=false},50)}td=null});
+const q=new URL(location.href).searchParams.get('variant');if(q&&VARIANTS[q])state.v=q;
+state.tab='code';
+render();
+</script>
+</body>
+</html>
